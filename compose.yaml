@@ -1,0 +1,50 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LABPOOL_BIND: 0.0.0.0
+      LABPOOL_PROVIDER: proxmox
+      LABPOOL_DB_URL: jdbc:postgresql://db:5432/labpool?currentSchema=labpool
+      LABPOOL_DB_USER: labpool
+      LABPOOL_DB_SCHEMA: labpool
+      LABPOOL_ADMIN_USERNAME: ${LABPOOL_ADMIN_USERNAME:-admin}
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+    ports:
+      - "127.0.0.1:${LABPOOL_HTTP_PORT:-8080}:8080"
+    secrets:
+      - source: db_password
+        target: LABPOOL_DB_PASSWORD
+      - source: key_secret
+        target: LABPOOL_KEY_SECRET
+      - source: admin_password
+        target: LABPOOL_ADMIN_PASSWORD
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: labpool
+      POSTGRES_USER: labpool
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "labpool", "-d", "labpool"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    secrets:
+      - db_password
+volumes:
+  db_data:
+secrets:
+  db_password:
+    file: ./secrets/db-password
+  key_secret:
+    file: ./secrets/key-secret
+  admin_password:
+    file: ./secrets/admin-password

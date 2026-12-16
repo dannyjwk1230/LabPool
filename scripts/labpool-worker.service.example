@@ -1,0 +1,19 @@
+[Unit]
+Description=LabPool Proxmox worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=labpool-worker
+EnvironmentFile=/etc/labpool/worker.env
+ExecStart=/usr/bin/python3 -B /opt/labpool/proxmox_worker.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=-/var/lib/labpool-ssh/keys
+
+[Install]
+WantedBy=multi-user.target

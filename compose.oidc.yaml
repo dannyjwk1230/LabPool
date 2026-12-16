@@ -1,0 +1,12 @@
+services:
+  app:
+    environment:
+      LABPOOL_OIDC_ENABLED: "true"
+      LABPOOL_OIDC_ISSUER: ${LABPOOL_OIDC_ISSUER:?Set LABPOOL_OIDC_ISSUER}
+      LABPOOL_OIDC_CLIENT_ID: ${LABPOOL_OIDC_CLIENT_ID:?Set LABPOOL_OIDC_CLIENT_ID}
+    secrets:
+      - source: oidc_client_secret
+        target: LABPOOL_OIDC_CLIENT_SECRET
+secrets:
+  oidc_client_secret:
+    file: ./secrets/oidc-client-secret

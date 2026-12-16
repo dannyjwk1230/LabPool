@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title th:text="${pageTitle + ' · LabPool'}">LabPool</title>
+    <script>
+        (() => {
+            const panels = {
+                "#overview": "overview", "#labs": "overview", "#servers": "servers", "#review": "review",
+                "#directory": "directory", "#audit": "audit", "#request": "request", "#enrollment": "enrollment",
+                "#roster-import-result": "enrollment"
+            };
+            const panel = panels[window.location.hash];
+            if (panel) document.documentElement.dataset.initialDashboardPanel = panel;
+        })();
+    </script>
+    <link rel="preload" th:href="@{/fonts/PretendardVariable.woff2}" as="font" type="font/woff2" crossorigin="anonymous">
+    <link rel="stylesheet" th:href="@{/labpool.css}">
+    <link rel="icon" type="image/png" th:href="@{/labpool-icon.png}">
+    <script defer th:src="@{/labpool.js}"></script>
+</head>
+<body class="portal-page" th:with="role=${view == 'roster' ? (adminRoster ? 'admin' : 'instructor') : (view == 'instructor-assignments' ? 'instructor' : view)}">
+<a href="#main-content" class="skip-link">본문으로 이동</a>
+<div class="portal-shell">
+    <aside class="sidebar">
+        <a class="brand" th:href="@{/}"><span class="brand-symbol" aria-hidden="true"></span>LabPool</a>
+        <nav class="section-nav" aria-label="주 메뉴">
+            <th:block th:if="${role == 'admin'}">
+                <a data-view-link data-nav="overview" th:attr="aria-current=${view == 'roster'} ? 'location' : 'page'"
+                   th:href="${view == 'roster'} ? @{/admin} : '#overview'">운영 현황</a>
+                <a data-view-link data-nav="servers" th:href="${view == 'roster'} ? @{/admin#servers} : '#servers'">서버 관리</a>
+                <a data-view-link data-nav="review" th:href="${view == 'roster'} ? @{/admin#review} : '#review'">작업 검토</a>
+                <a data-view-link data-nav="directory" th:href="${view == 'roster'} ? @{/admin#directory} : '#directory'">계정 및 수업</a>
+                <a data-view-link data-nav="audit" th:href="${view == 'roster'} ? @{/admin#audit} : '#audit'">활동 기록</a>
+            </th:block>
+            <th:block th:if="${role == 'instructor'}">
+                <a data-view-link data-nav="overview" th:attr="aria-current=${view == 'instructor' ? 'page' : (view == 'roster' ? 'location' : null)}"
+                   th:href="${view == 'instructor'} ? '#overview' : @{/instructor}">실습 목록</a>
+                <a data-view-link data-nav="request" th:href="${view == 'instructor'} ? '#request' : @{/instructor#request}">실습 요청</a>
+                <a data-view-link data-nav="enrollment" th:href="${view == 'instructor'} ? '#enrollment' : @{/instructor#enrollment}">수강생 명단</a>
+                <a data-nav="assignments" th:href="@{/instructor/assignments}"
+                   th:attr="aria-current=${view == 'instructor-assignments' ? 'page' : null}">내 실습 VM</a>
+            </th:block>
+            <a th:if="${role == 'student'}" data-nav="assignments" href="#assignments" aria-current="page">내 실습 VM</a>
+        </nav>
+    </aside>
+    <div class="workspace">
+        <header class="utility-bar">
+            <div class="utility-inner">
+                <span class="role-chip" th:text="${role == 'admin' ? '최고관리자' : (role == 'instructor' ? '실습담당자' : '학생')}"></span>
+                <div class="utility-actions">
+                    <span class="flag" th:if="${mock}">모의 VM 환경</span>
+                    <form th:action="@{/logout}" method="post"><button class="quiet">로그아웃</button></form>
+                </div>
+            </div>
+        </header>
+        <main id="main-content" class="content" tabindex="-1">
+            <p class="notice" role="status" th:if="${notice}" th:text="${notice}"></p>
+            <p class="error" role="alert" th:if="${error}" th:text="${error}"></p>
+
+            <section id="overview" th:if="${view == 'admin' or view == 'instructor'}" data-dashboard-panel data-dashboard-default>
+                <header class="view-heading">
+                    <h1 th:text="${view == 'admin' ? '운영 현황' : '내 수업'}"></h1>
+                    <a class="button primary" th:if="${view == 'instructor'}" href="#request">실습 요청</a>
+                </header>
+                <div class="metrics" th:if="${view == 'admin'}">
+                    <a href="#labs" data-filter-link="REQUESTED"><span>승인 대기·보류</span><strong th:text="${pendingApprovals}"></strong></a>
+                    <div><span>사용 가능 VM</span><strong th:text="${jobCounts.ready}"></strong></div>
+                    <div><span>회수 중</span><strong th:text="${jobCounts.releasing}"></strong></div>
+                    <a th:href="@{/admin(jobStatus='NEEDS_REVIEW')} + '#review'"><span>확인 필요 작업</span><strong th:text="${review.needsReview}"></strong></a>
+                </div>
+                <div class="overview-grid">
+                    <div class="overview-alerts" th:attr="data-live-url=${view == 'admin'} ? @{/admin/alerts} : @{/instructor/alerts}">
+                        <section class="card operational-alerts" aria-labelledby="operational-alerts-heading"
+                                 data-live-content th:fragment="operationalAlerts">
+                            <h2 id="operational-alerts-heading">운영 알림</h2>
+                            <p th:if="${#lists.isEmpty(operationalAlerts)}" class="muted">확인할 알림이 없습니다.</p>
+                            <ul class="clean-list" th:unless="${#lists.isEmpty(operationalAlerts)}">
+                                <li th:each="alert : ${operationalAlerts}">
+                                    <div><strong th:text="${alert.title}"></strong><small th:text="${alert.detail}"></small></div>
+                                    <a class="button text-action" th:attr="data-tone=${alert.tone}" th:href="@{${alert.href}}"
+                                       th:text="${alert.action}"></a>
+                                </li>
+                            </ul>
+                        </section>
+                        <p class="muted live-feedback" data-live-feedback role="status" hidden></p>
+                    </div>
+                    <section id="labs" class="card data-card">
+                        <div class="section-heading"><h2>실습 목록</h2>
+                        <label th:unless="${#lists.isEmpty(labs)}" class="table-filter"><span class="visually-hidden">실습 상태로 필터링</span>
+                            <select data-status-filter><option value="">모든 상태</option><option value="REQUESTED">승인 대기·보류</option>
+                                <option value="APPROVED">승인됨</option><option value="CLOSING">회수 중</option>
+                                <option value="CLOSED">종료·취소</option><option value="REJECTED">반려됨</option></select>
+                        </label></div>
+                        <div class="table-scroll"><table class="lab-table"><thead><tr>
+                            <th scope="col">실습</th><th scope="col">기간 (KST)</th><th scope="col">요청 자원</th><th scope="col">상태</th><th scope="col"><span class="visually-hidden">작업</span></th>
+                        </tr></thead><tbody data-status-list><tr th:each="lab : ${labs}" th:attr="data-status=${lab.status}">
+                            <td><strong th:text="${lab.title}"></strong><small th:text="|${lab.course_name} · ${lab.server_name}|"></small>
+                                <small th:if="${lab.template_name}" th:text="${lab.template_name}"></small></td>
+                            <td><span th:text="${lab.starts_kst}"></span><small th:text="${lab.ends_kst}"></small></td>
+                            <td th:text="|${lab.vcpus} vCPU · ${@resourceUnits.gib(lab.memory_mib)} GiB · ${lab.disk_gib} GiB|"></td>
+                            <td><span class="state" th:attr="data-state=${lab.status}"
+                                th:text="${lab.approval_held ? '승인 보류' : (lab.cancelled_at == null ? labels[lab.status] : (lab.status == 'CLOSED' ? '취소됨' : '취소 처리 중'))}"></span></td>
+                            <td>
+                                <a class="button text-action" th:if="${lab.status == 'REQUESTED' or lab.status == 'REJECTED'}"
+                                   th:href="${view == 'admin'} ? @{/admin/labs/{id}(id=${lab.lab_id})} : @{/instructor/labs/{id}(id=${lab.lab_id})}"
+                                   th:text="${view == 'admin' and lab.status == 'REQUESTED' ? '승인 검토' : '요청 상세'}"></a>
+                                <a class="button text-action" th:if="${lab.status == 'APPROVED' or lab.status == 'CLOSING' or lab.status == 'CLOSED'}"
+                                   th:href="${view == 'admin'} ? @{/admin/labs/{id}(id=${lab.lab_id})} : @{/instructor/labs/{id}(id=${lab.lab_id})}">상세 및 VM 배정</a>
+                            </td>
+                        </tr></tbody>
+                        <tbody>
+                            <tr class="lab-empty-row" data-filter-empty th:hidden="${!#lists.isEmpty(labs)}">
+                                <td colspan="5"><div class="empty-state">
+                                    <span class="empty-icon glyph" data-icon="list" aria-hidden="true"></span>
+                                    <strong th:text="${#lists.isEmpty(labs) ? '등록된 실습이 없습니다.' : '선택한 상태의 실습이 없습니다.'}"></strong>
+                                </div></td>
+                            </tr>
+                        </tbody></table></div>
+                    </section>
+                    <aside th:if="${view == 'admin'}" class="card">
+                        <div class="section-heading capacity-heading">
+                            <div>
+                                <h2>자원 풀</h2>
+                                <p class="muted">현재 예약량 / 풀 한도</p>
+                            </div>
+                            <label class="capacity-filter">
+                                <span class="visually-hidden">자원 풀 서버 선택</span>
+                                <select data-capacity-server>
+                                    <option value="">전체 서버</option>
+                                    <option th:each="s : ${servers}" th:value="${s.server_id}"
+                                            th:text="|${s.display_name} (${s.code})|"></option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="pool-grid">
+                            <article class="pool" th:each="p : ${pools}" th:attr="data-capacity-pool=${p.server_id}">
+                                <h3 th:text="${p.pool_name}"></h3>
+                                <small class="pool-server" th:text="${p.server_name}"></small>
+                                <div class="pool-resource">
+                                    <span th:text="|CPU ${p.used_vcpus} / ${p.vcpu_capacity} vCPU|"></span>
+                                    <div class="pool-meter">
+                                        <meter aria-label="CPU 예약률" min="0" th:max="${p.vcpu_capacity}" th:value="${p.used_vcpus}"></meter>
+                                        <span class="pool-percent" th:text="${@resourceUnits.percent(p.used_vcpus, p.vcpu_capacity)}"></span>
+                                    </div>
+                                </div>
+                                <div class="pool-resource" th:with="usedGib=${@resourceUnits.gib(p.used_memory)}, capacityGib=${@resourceUnits.gib(p.memory_capacity_mib)}">
+                                    <span th:text="|메모리 ${usedGib} / ${capacityGib} GiB|"></span>
+                                    <div class="pool-meter">
+                                        <meter aria-label="메모리 예약률" min="0" th:max="${capacityGib}" th:value="${usedGib}"></meter>
+                                        <span class="pool-percent" th:text="${@resourceUnits.percent(p.used_memory, p.memory_capacity_mib)}"></span>
+                                    </div>
+                                </div>
+                                <div class="pool-resource">
+                                    <span th:text="|디스크 ${p.used_disk} / ${p.disk_capacity_gib} GiB|"></span>
+                                    <div class="pool-meter">
+                                        <meter aria-label="디스크 예약률" min="0" th:max="${p.disk_capacity_gib}" th:value="${p.used_disk}"></meter>
+                                        <span class="pool-percent" th:text="${@resourceUnits.percent(p.used_disk, p.disk_capacity_gib)}"></span>
+                                    </div>
+                                </div>
+                            </article>
+                            <p class="empty-state" role="status" data-capacity-empty th:hidden="${!#lists.isEmpty(pools)}">등록된 자원 풀이 없습니다.</p>
+                        </div>
+                    </aside>
+                </div>
+            </section>
+
+            <section id="servers" th:if="${view == 'admin'}" data-dashboard-panel>
+                <header class="view-heading"><h1>서버 관리</h1></header>
+                <div class="card data-card">
+                    <h2>Proxmox 서버</h2>
+                    <div class="notice" th:if="${workerToken}">
+                        <p>이 토큰은 지금 복사해 작업 처리기의 전용 파일에 보관하세요.</p>
+                        <pre class="worker-token" tabindex="0" aria-label="서버 작업 처리기 토큰"><span th:text="|LABPOOL_SERVER_CODE=${workerToken.code}|"></span><span th:text="${workerToken.token}"></span></pre>
+                    </div>
+                    <div class="table-scroll" tabindex="0" role="region" aria-label="등록된 Proxmox 서버 표"><table class="server-table">
+                        <thead><tr><th scope="col">서버</th><th scope="col">연결</th><th scope="col">스토리지 여유</th>
+                            <th scope="col">예약 VM</th><th scope="col">운영</th></tr></thead>
+                        <tbody><tr th:each="s : ${servers}">
+                            <td><strong th:text="${s.display_name}"></strong><small th:text="|${s.code} · VMID 범위 ${s.vmid_domain}|"></small>
+                                <small th:if="${s.node_name}" th:text="${s.node_name}"></small></td>
+                            <td><span class="state" th:attr="data-state=${s.health}" th:text="${labels[s.health]}"></span>
+                                <small class="server-paused" th:unless="${s.accepting}">신규 배정 중지</small>
+                                <small th:if="${s.last_seen_kst}" th:text="|${s.last_seen_kst} KST|"></small>
+                                <small th:if="${s.health_detail}" th:text="${s.health_detail}"></small></td>
+                            <td><span class="server-mobile-label" aria-hidden="true">스토리지 여유</span>
+                                <span th:text="${s.storage_free_gib == null ? '확인 대기' : s.storage_free_gib + ' GiB'}"></span></td>
+                            <td><span class="server-mobile-label" aria-hidden="true">예약 VM</span>
+                                <span th:text="${s.vm_count}"></span><small th:if="${s.free_vmids != null}" th:text="|조회된 빈 VMID ${s.free_vmids}개|"></small></td>
+                            <td><details class="row-details"><summary class="disclosure-trigger">관리</summary><div class="row-operations">
+                                <form method="post" th:action="@{/admin/servers/{code}/accepting(code=${s.code})}">
+                                    <button name="accepting" th:value="${!s.accepting}" th:text="${s.accepting ? '신규 배정 중지' : '신규 배정 재개'}"></button>
+                                </form>
+                                <form method="post" th:action="@{/admin/servers/{code}/token(code=${s.code})}"
+                                      onsubmit="return window.confirm('새 토큰을 발급하면 이전 토큰으로 연결된 작업 처리기를 다시 설정해야 합니다. 계속할까요?')">
+                                    <button th:text="${s.token_issued ? '토큰 재발급' : '토큰 발급'}"></button>
+                                </form>
+                            </div></details></td>
+                        </tr></tbody>
+                    </table></div>
+                    <details class="server-registration settings-disclosure">
+                        <summary class="disclosure-trigger disclosure-add">서버 추가</summary>
+                        <form method="post" th:action="@{/admin/servers}">
+                            <div class="form-grid">
+                                <label>서버 이름<input name="name" maxlength="80" required></label>
+                                <label>서버 코드<input name="code" pattern="[a-z][a-z0-9\-]{1,31}" placeholder="lab-east" required></label>
+                                <label class="wide">공유 VMID 범위<input name="domain" maxlength="32" placeholder="같은 Proxmox 클러스터에서 같은 값 사용"></label>
+                            </div>
+                            <div class="form-grid three-fields">
+                                <label>vCPU 한도<input name="vcpus" type="number" min="1" required></label>
+                                <label>메모리 한도 (GiB)<input name="memoryGib" type="number" min="0.25" step="0.25" required></label>
+                                <label>디스크 한도 (GiB)<input name="disk" type="number" min="1" required></label>
+                            </div>
+                            <button class="primary">등록하고 토큰 발급</button>
+                        </form>
+                    </details>
+                </div>
+            </section>
+
+            <section id="review" th:if="${view == 'admin'}" data-dashboard-panel th:attr="data-partial-url=@{/admin/jobs/fragment}">
+                <p class="error" data-panel-feedback role="status" hidden></p>
+                <div th:fragment="workReviewPanel" data-panel-content>
+                <header class="view-heading">
+                    <h1>작업 검토</h1>
+                    <a class="button" data-panel-link
+                       th:href="@{/admin(jobStatus=${review.selected.name()},jobPage=${review.page})} + '#review'">새로고침</a>
+                </header>
+                <div class="card data-card">
+                    <nav class="work-filters" aria-label="VM 작업 상태">
+                        <a class="button" th:each="filter : ${review.filters}" data-panel-link
+                           th:href="@{/admin(jobStatus=${filter.status.name()})} + '#review'"
+                           th:attr="aria-current=${filter.status == review.selected ? 'page' : null}">
+                            <span th:text="${filter.status.label()}"></span><span class="work-count" th:text="${filter.count}"></span>
+                        </a>
+                    </nav>
+                    <div class="section-heading work-heading">
+                        <h2 th:text="|${review.selected.label()} 작업 ${review.total}건|"></h2>
+                        <small th:unless="${#lists.isEmpty(review.rows)}">표시 시각 KST</small>
+                    </div>
+                    <div class="empty-state" th:if="${#lists.isEmpty(review.rows)}">
+                        <span class="empty-icon glyph" data-icon="check" aria-hidden="true"></span>
+                        <strong th:text="${review.selected.name() == 'ALL' ? '등록된 VM 작업이 없습니다.' : '이 상태의 작업이 없습니다.'}"></strong>
+                    </div>
+                    <ul class="work-list" th:unless="${#lists.isEmpty(review.rows)}">
+                        <li th:each="j : ${review.rows}" th:attr="data-job-status=${j.status.name()},data-job-id=${j.id}">
+                            <div class="work-row-heading">
+                                <div class="work-title">
+                                    <h3 th:text="|VM ${labels[j.operation]}|"></h3>
+                                    <a class="work-lab" th:href="@{/admin/labs/{id}(id=${j.labId})}" th:text="${j.title}"></a>
+                                </div>
+                                <span class="audit-badge" th:attr="data-tone=${j.status.tone()}" th:text="${j.status.label()}"></span>
+                            </div>
+                            <dl class="assignment-meta work-meta">
+                                <div><dt>서버</dt><dd th:text="${j.server}"></dd></div>
+                                <div><dt>작업</dt><dd th:text="${j.id}"></dd></div>
+                                <div><dt>배정</dt><dd th:text="${j.assignment}"></dd></div>
+                                <div><dt>VMID</dt><dd th:text="${j.vmId ?: '—'}"></dd></div>
+                                <div><dt>요청</dt><dd th:text="${j.requestedKst}"></dd></div>
+                                <div th:if="${j.finishedKst != null}">
+                                    <dt>처리 종료</dt><dd th:text="${j.finishedKst}"></dd>
+                                </div>
+                                <div th:if="${j.finishedKst == null and j.startedKst != null}">
+                                    <dt>처리 시작</dt><dd th:text="${j.startedKst}"></dd>
+                                </div>
+                            </dl>
+                            <p class="work-detail" th:if="${j.detail}" th:text="${j.detail}"></p>
+                            <form th:if="${j.canRecover}" th:action="@{/admin/vm-jobs/{id}/recover(id=${j.id})}" method="post">
+                                <button>상태 확인 후 재처리</button>
+                            </form>
+                            <p class="work-detail" th:if="${j.status.name() == 'NEEDS_REVIEW' and !j.canRecover}">
+                                재처리하려면 Proxmox에서 배정 상태와 VMID를 확인하세요.
+                            </p>
+                        </li>
+                    </ul>
+                    <nav class="work-pages" th:if="${review.pages > 1}" aria-label="VM 작업 페이지">
+                        <span class="muted" th:text="|${review.page} / ${review.pages} 페이지|"></span>
+                        <div class="actions">
+                            <a class="button" th:if="${review.page > 1}" data-panel-link
+                               th:href="@{/admin(jobStatus=${review.selected.name()},jobPage=${review.page - 1})} + '#review'">이전</a>
+                            <a class="button" th:if="${review.page < review.pages}" data-panel-link
+                               th:href="@{/admin(jobStatus=${review.selected.name()},jobPage=${review.page + 1})} + '#review'">다음</a>
+                        </div>
+                    </nav>
+                </div>
+                </div>
+            </section>
+
+            <section id="directory" th:if="${view == 'admin'}" data-dashboard-panel>
+                <header class="view-heading"><h1>계정 및 수업</h1></header>
+                <div class="card workspace-card pane-grid">
+                  <section class="workspace-pane" aria-labelledby="managed-courses-heading">
+                    <h2 id="managed-courses-heading">등록된 수업</h2>
+                    <ul class="clean-list">
+                        <li th:each="c : ${managedCourses}"><strong th:text="|${c.course_code} · ${c.course_name}|"></strong>
+                            <span th:text="|${c.instructor_name} · ${c.student_count}명|"></span></li>
+                    </ul>
+                  </section>
+                  <div class="workspace-pane side-pane directory-actions">
+                    <details class="settings-disclosure"><summary class="disclosure-trigger disclosure-add">계정 등록</summary>
+                        <form method="post" th:action="@{/admin/accounts}">
+                            <div class="form-grid">
+                                <label>아이디<input name="username" required maxlength="48"></label>
+                                <label>표시 이름<input name="name" required maxlength="80"></label>
+                                <label>역할<select name="role"><option value="STUDENT">학생</option><option value="INSTRUCTOR">실습담당자</option></select></label>
+                                <label>초기 비밀번호<input type="password" name="password" minlength="12" required autocomplete="new-password"></label>
+                            </div><button class="primary">계정 등록</button>
+                        </form>
+                    </details>
+                    <details class="settings-disclosure"><summary class="disclosure-trigger disclosure-add">수업 등록</summary>
+                        <form th:unless="${#lists.isEmpty(instructors)}" method="post" th:action="@{/admin/courses}">
+                            <div class="form-grid">
+                                <label>수업 코드<input name="code" required maxlength="32"></label>
+                                <label>수업 이름<input name="name" required maxlength="100"></label>
+                                <label class="wide">담당자<select name="instructor" required><option th:each="u : ${instructors}" th:value="${u.user_id}" th:text="|${u.display_name} (${u.username})|"></option></select></label>
+                            </div><button class="primary">수업 등록</button>
+                        </form>
+                        <p th:if="${#lists.isEmpty(instructors)}">수업을 등록하려면 실습담당자 계정을 먼저 추가하세요.</p>
+                    </details>
+                    <details th:if="${institutionLogin}" class="settings-disclosure"><summary class="disclosure-trigger">기관 계정 연동</summary>
+                        <form method="post" th:action="@{/admin/accounts/institution}">
+                            <div class="form-grid">
+                                <label>LabPool 아이디<input name="username" required maxlength="48"></label>
+                                <label>기관 OIDC 식별자 (sub)<input name="subject" required maxlength="255"></label>
+                            </div><button class="primary">기관 계정 연동</button>
+                        </form>
+                    </details>
+                  </div>
+                </div>
+            </section>
+
+            <section id="audit" th:if="${view == 'admin'}" data-dashboard-panel th:attr="data-partial-url=@{/admin/audit/fragment}">
+                <p class="error" data-panel-feedback role="status" hidden></p>
+                <div th:fragment="auditPanel" data-panel-content>
+                <header class="view-heading"><h1>활동 기록</h1></header>
+                <div class="card data-card">
+                    <form class="audit-filters" th:action="@{/admin} + '#audit'" method="get" data-panel-filter aria-label="활동 기록 검색"
+                          th:with="custom=${audit.filters.period.name() == 'CUSTOM'}">
+                        <div class="audit-filter-grid">
+                            <label>기간 (KST)
+                                <select name="auditPeriod" data-audit-period>
+                                    <option th:each="period : ${audit.periods}" th:value="${period.name()}"
+                                            th:selected="${period == audit.filters.period}" th:text="${period.label()}"></option>
+                                </select>
+                            </label>
+                            <label>작업 종류
+                                <select name="auditAction">
+                                    <option value="">모든 작업</option>
+                                    <option th:each="action : ${audit.actions}" th:value="${action}"
+                                            th:selected="${action == audit.filters.action}" th:text="${labels[action] ?: action}"></option>
+                                </select>
+                            </label>
+                            <label>수행자<input type="search" name="auditActor" maxlength="120"
+                                th:value="${audit.filters.actor}" placeholder="계정 또는 작업 처리기"></label>
+                            <label>대상<input type="search" name="auditTarget" maxlength="160"
+                                th:value="${audit.filters.target}" placeholder="실습명 또는 배정 5, 작업 7"></label>
+                        </div>
+                        <div class="audit-date-range" data-audit-date-range th:hidden="${!custom}">
+                            <label>시작일 (KST)<input type="date" name="auditFrom" th:value="${audit.filters.from}" th:disabled="${!custom}"></label>
+                            <label>종료일 (KST)<input type="date" name="auditTo" th:value="${audit.filters.to}" th:disabled="${!custom}"></label>
+                        </div>
+                        <div class="actions">
+                            <button class="primary">검색</button>
+                            <a class="button text-action" data-panel-link th:href="@{/admin} + '#audit'">초기화</a>
+                        </div>
+                    </form>
+                    <p th:if="${audit.error}" class="error audit-filter-error" role="alert" th:text="${audit.error}"></p>
+                    <div th:unless="${audit.error}" class="section-heading audit-heading">
+                        <h2 th:text="|검색 결과 ${audit.total}건|"></h2>
+                        <small th:unless="${#lists.isEmpty(audit.rows)}">최신순 · 20건씩</small>
+                    </div>
+                    <div class="empty-state" th:if="${audit.error == null and #lists.isEmpty(audit.rows)}">
+                        <span class="empty-icon glyph" data-icon="list" aria-hidden="true"></span><strong>조건에 맞는 활동 기록이 없습니다.</strong>
+                    </div>
+                    <div class="table-scroll" th:unless="${#lists.isEmpty(audit.rows)}" tabindex="0" role="region" aria-label="활동 기록 표"><table class="audit-table" role="table">
+                        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">시각 (KST)</th><th scope="col" role="columnheader">수행자</th><th scope="col" role="columnheader">작업</th><th scope="col" role="columnheader">대상</th><th scope="col" role="columnheader">사유</th></tr></thead>
+                        <tbody role="rowgroup"><tr role="row" th:each="e : ${audit.rows}" th:attr="data-audit-event=${e.event_id}">
+                            <td role="cell" th:text="${e.occurred_kst}"></td>
+                            <td role="cell"><span class="audit-mobile-label" aria-hidden="true">수행자</span><code th:text="${e.actor}"></code></td>
+                            <td role="cell"><span class="audit-badge" th:attr="data-tone=${auditTones[e.action] ?: 'neutral'}" th:text="${labels[e.action] ?: e.action}"></span></td>
+                            <td role="cell"><span class="audit-mobile-label" aria-hidden="true">대상</span><span th:text="${e.reference}"></span>
+                                <small th:if="${e.target_name != null and e.target_name != e.reference}" th:text="${e.target_name}"></small>
+                            </td>
+                            <td role="cell" class="audit-reason" th:classappend="${e.reason == null ? 'audit-no-reason' : ''}">
+                                <span class="audit-mobile-label" aria-hidden="true">사유</span><span class="decision-reason" th:text="${e.reason ?: '—'}"></span>
+                            </td>
+                        </tr></tbody>
+                    </table></div>
+                    <nav class="work-pages" th:if="${audit.pages > 1}" aria-label="활동 기록 페이지" th:with="f=${audit.filters}">
+                        <span class="muted" th:text="|${audit.number} / ${audit.pages} 페이지|"></span>
+                        <div class="actions">
+                            <a class="button" th:if="${audit.number > 1}" data-panel-link
+                               th:href="@{/admin(auditPeriod=${f.period.name()},auditFrom=${f.from},auditTo=${f.to},auditAction=${f.action},auditActor=${f.actor},auditTarget=${f.target},auditPage=${audit.number - 1})} + '#audit'">이전</a>
+                            <a class="button" th:if="${audit.number < audit.pages}" data-panel-link
+                               th:href="@{/admin(auditPeriod=${f.period.name()},auditFrom=${f.from},auditTo=${f.to},auditAction=${f.action},auditActor=${f.actor},auditTarget=${f.target},auditPage=${audit.number + 1})} + '#audit'">다음</a>
+                        </div>
+                    </nav>
+                </div>
+                </div>
+            </section>
+
+            <section id="request" th:if="${view == 'instructor'}" data-dashboard-panel>
+                <header class="view-heading"><h1>실습 요청</h1></header>
+                <div class="card form-card empty-state" th:if="${#lists.isEmpty(courses) or !canRequest}">
+                    <span class="empty-icon glyph" data-icon="grid" aria-hidden="true"></span>
+                    <strong th:text="${#lists.isEmpty(courses) ? '배정된 담당 수업이 없습니다.' : '현재 실습을 받을 수 있는 자원 풀이 없습니다.'}"></strong>
+                    <p th:if="${!#lists.isEmpty(courses)}">서버 상태를 최고관리자에게 확인하세요.</p>
+                </div>
+                <form class="card workspace-card pane-grid" th:if="${!#lists.isEmpty(courses) and canRequest}" th:action="@{/instructor/labs}" method="post" data-request-capacity>
+                    <div class="workspace-pane">
+                      <section class="form-fields">
+                        <h2>실습 정보</h2>
+                        <div class="form-grid">
+                            <label class="wide">실습명<input name="title" maxlength="120" th:value="${labDraft?.title}" required></label>
+                            <label>수업<select name="course" required><option th:each="c : ${courses}" th:value="${c.course_id}"
+                                th:selected="${labDraft != null and labDraft.course == c.course_id}" th:text="${c.course_name}"></option></select></label>
+                            <label>자원 풀<select name="pool" data-pool-picker required><option th:each="p : ${pools}" th:value="${p.pool_id}"
+                                th:selected="${labDraft != null and labDraft.pool == p.pool_id and p.accepting}"
+                                th:text="${p.accepting ? p.pool_name : p.pool_name + ' (신규 배정 중지)'}"
+                                th:attr="data-server=${p.server_id},data-free=|${p.free_vcpus},${p.free_memory},${p.free_disk}|,
+                                    data-capacity=|${p.vcpu_capacity},${p.memory_capacity_mib},${p.disk_capacity_gib}|,
+                                    data-unit=|${p.vcpu_step},${p.memory_step_mib},${p.disk_step_gib}|" th:disabled="${!p.accepting}"></option></select></label>
+                            <label class="wide">VM 템플릿<select name="templateVmid" data-template-picker
+                                th:attr="data-restore-template=${labDraft?.templateVmid}"><option value="">서버 기본 템플릿</option>
+                                <option th:each="t : ${templates}" th:value="${t.vmid}" th:attr="data-server=${t.server_id}"
+                                        th:text="|${t.server_name} · ${t.display_name}|"></option></select></label>
+                            <label>시작 (KST)<span class="date-field"><input name="start" type="datetime-local" th:value="${labDraft?.start}" required>
+                                <span class="date-placeholder" aria-hidden="true">날짜와 시간 선택</span></span></label>
+                            <label>종료 (KST)<span class="date-field"><input name="end" type="datetime-local" th:value="${labDraft?.end}" required>
+                                <span class="date-placeholder" aria-hidden="true">날짜와 시간 선택</span></span></label>
+                        </div>
+                      </section>
+                      <section class="form-fields">
+                        <h2>인원 및 사양</h2>
+                        <div class="form-grid">
+                            <label><span>실습 인원<span class="visually-hidden"> (명)</span></span>
+                                <span class="field-unit"><input name="participants" type="number" min="1" th:value="${labDraft?.participants ?: 1}" required><span aria-hidden="true">명</span></span></label>
+                            <label>1인당 vCPU
+                                <span class="field-unit"><input name="vcpus" type="number" min="1" th:value="${labDraft?.vcpus ?: 2}" required><span aria-hidden="true">vCPU</span></span></label>
+                            <label><span>1인당 메모리<span class="visually-hidden"> (GiB)</span></span>
+                                <span class="field-unit"><input name="memoryGib" type="number" min="0.0009765625" step="any" th:value="${labDraft?.memoryGib ?: '2.0'}" required><span aria-hidden="true">GiB</span></span></label>
+                            <label><span>1인당 디스크<span class="visually-hidden"> (GiB)</span></span>
+                                <span class="field-unit"><input name="disk" type="number" min="1" th:value="${labDraft?.disk ?: 20}" required><span aria-hidden="true">GiB</span></span></label>
+                        </div>
+                      </section>
+                    </div>
+                    <aside class="workspace-pane side-pane" aria-labelledby="request-summary-heading">
+                        <div class="request-summary">
+                            <h2 id="request-summary-heading">요청 자원</h2>
+                            <dl class="assignment-meta resource-summary" aria-live="polite" aria-atomic="true">
+                                <div><dt>총 요청 자원</dt><dd data-request-total>—</dd></div>
+                                <div><dt>풀의 현재 잔여 자원</dt><dd data-request-free>—</dd></div>
+                            </dl>
+                            <p class="error" data-request-warning role="status" hidden></p>
+                            <button class="primary">승인 요청</button>
+                        </div>
+                    </aside>
+                </form>
+            </section>
+
+            <section id="enrollment" th:if="${view == 'instructor'}" data-dashboard-panel>
+                <header class="view-heading"><h1>수강생 명단</h1></header>
+                <div class="card form-card empty-state" th:if="${#lists.isEmpty(courses)}">
+                    <span class="empty-icon glyph" data-icon="list" aria-hidden="true"></span>
+                    <strong>배정된 담당 수업이 없습니다.</strong><p>관리자가 담당 수업을 등록하면 명단을 추가할 수 있습니다.</p>
+                    <p id="roster-import-result" tabindex="-1"
+                       th:class="${rosterImportError != null ? 'error' : null}"
+                       th:attr="role=${rosterImportError != null ? 'alert' : null}" th:text="${rosterImportError}"></p>
+                </div>
+                <div class="card workspace-card" th:unless="${#lists.isEmpty(courses)}">
+                    <div class="enrollment-course">
+                        <form class="roster-course" method="get" th:action="@{/instructor#enrollment}">
+                            <label>수업<select name="rosterCourse" data-roster-course aria-describedby="roster-course-hint" required>
+                                <option th:each="c : ${courses}" th:value="${c.course_id}"
+                                    th:selected="${rosterCourse == c.course_id}" th:text="${c.course_name}"></option>
+                            </select></label>
+                            <span class="visually-hidden" id="roster-course-hint">수업을 선택하면 해당 명단을 바로 불러옵니다.</span>
+                            <noscript><button>수업 적용</button></noscript>
+                        </form>
+                    </div>
+                    <div class="pane-grid">
+                        <section class="workspace-pane" aria-labelledby="roster-heading">
+                            <h2 id="roster-heading" th:text="|등록된 수강생 ${#lists.size(enrolled)}명|"></h2>
+                            <form class="roster-course roster-add" method="post" th:action="@{/instructor/roster/{course}/students(course=${rosterCourse})}">
+                                <label>학생 계정 아이디<input name="username" maxlength="48" required></label>
+                                <button>수강생 추가</button>
+                            </form>
+                            <div class="empty-state" th:if="${#lists.isEmpty(enrolled)}"><strong>이 수업에 등록된 수강생이 없습니다.</strong></div>
+                            <ul class="clean-list" th:unless="${#lists.isEmpty(enrolled)}">
+                                <li th:each="s : ${enrolled}">
+                                    <div class="identity"><strong th:text="${s.display_name}"></strong><small th:text="${s.username}"></small></div>
+                                    <small class="muted" th:if="${s.active_assignment}">활성 배정 회수 후 삭제 가능</small>
+                                    <form th:unless="${s.active_assignment}" method="post"
+                                          th:action="@{/instructor/roster/{course}/students/{student}/remove(course=${rosterCourse},student=${s.user_id})}"
+                                          onsubmit="return window.confirm('이 학생을 수업 명단에서 삭제할까요?')">
+                                        <button class="danger-text" th:attr="aria-label=|${s.display_name} (${s.username}) 명단에서 삭제|">삭제</button>
+                                    </form>
+                                </li>
+                            </ul>
+                        </section>
+                        <section class="workspace-pane side-pane enrollment-upload" aria-labelledby="roster-upload-heading">
+                            <h2 id="roster-upload-heading">CSV로 수강생 등록</h2>
+                            <form method="post" enctype="multipart/form-data" th:action="@{/instructor/roster}">
+                                <input type="hidden" name="course" th:value="${rosterCourse}">
+                                <label>CSV 파일<span class="file-picker" data-file-picker>
+                                    <input name="csv" type="file" accept=".csv,text/csv"
+                                        aria-describedby="roster-format roster-file-error" th:attr="data-roster-file=${rosterMaxBytes}" required>
+                                    <span class="file-picker-face" aria-hidden="true"><span class="button">파일 선택</span>
+                                        <span class="file-picker-name" data-file-name>선택한 파일 없음</span></span>
+                                </span></label>
+                                <p class="form-help" id="roster-format">UTF-8 CSV만 지원합니다 (최대 64 KiB). 첫 줄에 username을 넣고, 학생 아이디는 한 줄에 하나씩 입력하세요.</p>
+                                <p class="error" id="roster-file-error" role="alert" hidden>CSV 파일은 64 KiB 이하로 올려 주세요.</p>
+                                <div class="actions upload-actions">
+                                    <button name="apply" value="false">명단 검증</button>
+                                    <button class="primary" name="apply" value="true">검증 후 등록</button>
+                                </div>
+                            </form>
+                            <p id="roster-import-result" class="roster-import-result" tabindex="-1"
+                               th:classappend="${rosterImportError != null ? 'error' : (rosterImportNotice != null ? 'notice' : null)}"
+                               th:attr="role=${rosterImportError != null ? 'alert' : (rosterImportNotice != null ? 'status' : null)}"
+                               th:text="${rosterImportError ?: rosterImportNotice}"></p>
+                            <a class="button text-action roster-sample" th:href="@{/instructor/roster/sample.csv}">샘플 CSV 다운로드</a>
+                        </section>
+                    </div>
+                </div>
+            </section>
+
+            <section class="detail-view" th:if="${view == 'roster'}">
+                <a class="back-link" th:href="${adminRoster} ? @{/admin} : @{/instructor}">← 실습 목록</a>
+                <header class="view-heading">
+                    <h1 th:text="${lab.title}"></h1>
+                    <span class="state detail-status" th:attr="data-state=${lab.status}"
+                          th:text="${lab.approval_held ? '승인 보류' : (lab.cancelled_at == null ? labels[lab.status] : (lab.status == 'CLOSED' ? '취소됨' : '취소 처리 중'))}"></span>
+                </header>
+                <div class="detail-stack">
+                  <div class="card">
+                    <div class="section-heading"><h2>실습 정보</h2>
+                        <form th:if="${adminRoster and lab.status == 'APPROVED'}" th:action="@{/admin/labs/{id}/cancel(id=${lab.lab_id})}" method="post"
+                              onsubmit="return window.confirm('실습을 취소하면 모든 배정이 종료되고, 생성된 VM과 디스크가 삭제됩니다. 계속할까요?')">
+                            <button class="danger-outline">실습 취소</button>
+                        </form>
+                    </div>
+                    <dl class="assignment-meta detail-meta">
+                        <div><dt>수업 · 자원 풀</dt><dd th:text="|${lab.course_name} · ${lab.pool_name}|"></dd></div>
+                        <div th:if="${adminRoster}"><dt>실습담당자</dt><dd th:text="${lab.instructor_name}"></dd></div>
+                        <div><dt>실습 기간 (KST)</dt><dd th:text="|${lab.starts_kst} ~ ${lab.ends_kst}|"></dd></div>
+                        <div><dt>총 요청 자원</dt><dd th:text="|${lab.vcpus} vCPU · ${@resourceUnits.gib(lab.memory_mib)} GiB · ${lab.disk_gib} GiB|"></dd></div>
+                        <div th:if="${showAssignments}"><dt>실습 배정 잔여량</dt><dd th:text="|${lab.free_vcpus} vCPU · ${@resourceUnits.gib(lab.free_memory)} GiB · ${lab.free_disk} GiB|"></dd></div>
+                        <div th:if="${lab.planned_students != null}"><dt>요청 인원</dt><dd th:text="|${lab.planned_students}명|"></dd></div>
+                        <div th:if="${!showAssignments}"><dt>VM 템플릿</dt><dd th:text="${lab.template_name ?: '서버 기본 템플릿'}"></dd></div>
+                    </dl>
+                  </div>
+                    <section class="card" th:if="${lab.decision_reason != null or (lab.approval_held and (approval == null or lab.approval_hold_reason != approval.blockedReason))}">
+                        <h2 th:text="${lab.decision_reason != null ? '반려 사유' : '최근 승인 보류 사유'}"></h2>
+                        <p class="decision-reason" th:text="${lab.decision_reason ?: lab.approval_hold_reason}"></p>
+                    </section>
+                    <th:block th:if="${approval != null}">
+                        <section class="card approval-card" aria-labelledby="approval-heading">
+                            <div class="section-heading">
+                                <h2 id="approval-heading">승인 검토</h2>
+                                <span class="state" th:attr="data-state=${approval.blockedReason == null ? 'ONLINE' : 'WAITING'}"
+                                      th:text="${approval.blockedReason == null ? '승인 가능' : '승인 제한'}"></span>
+                            </div>
+                            <dl class="assignment-meta detail-meta">
+                                <div>
+                                    <dt th:text="|서버 연결 · ${lab.server_name}|"></dt>
+                                    <dd th:if="${mock}">모의 VM 환경</dd>
+                                    <dd th:unless="${mock}">
+                                        <span class="state" th:attr="data-state=${approval.pool.health}" th:text="${labels[approval.pool.health]}"></span>
+                                        <small th:if="${approval.pool.lastSeenKst}" th:text="|마지막 응답 ${approval.pool.lastSeenKst} KST|"></small>
+                                    </dd>
+                                </div>
+                                <div><dt>풀 한도</dt><dd th:text="|${approval.pool.capacity.vcpus} vCPU · ${@resourceUnits.gib(approval.pool.capacity.memory)} GiB · ${approval.pool.capacity.disk} GiB|"></dd></div>
+                                <div th:if="${approval.window != null}" th:with="available=${approval.window.available}">
+                                    <dt>요청 기간의 최소 잔여 자원</dt>
+                                    <dd th:text="|${available.vcpus} vCPU · ${@resourceUnits.gib(available.memory)} GiB · ${available.disk} GiB|"></dd>
+                                </div>
+                            </dl>
+                            <p class="error" th:if="${approval.blockedReason != null and approval.blockedReason != error}"
+                               th:text="${approval.blockedReason}"></p>
+                            <p class="form-help" th:if="${approval.blockedReason == null and !mock and approval.pool.health != 'ONLINE'}">
+                                실습은 승인할 수 있습니다. VM 생성 요청은 서버가 연결될 때까지 대기합니다.
+                            </p>
+                            <div class="actions" th:if="${approval.window != null}">
+                                <form method="post" th:action="@{/admin/labs/{id}/decision(id=${lab.lab_id})}">
+                                    <button class="primary" name="approve" value="true"
+                                            th:text="${approval.blockedReason == null ? '실습 승인' : '다시 확인 후 승인'}"></button>
+                                </form>
+                            </div>
+                            <details class="approval-rejection">
+                                <summary class="disclosure-trigger">실습 반려</summary>
+                                <form method="post" th:action="@{/admin/labs/{id}/decision(id=${lab.lab_id})}">
+                                    <label>반려 사유<textarea name="reason" rows="3" maxlength="300" required
+                                        placeholder="실습담당자에게 전달할 사유를 입력하세요."></textarea></label>
+                                    <button class="danger-outline" name="approve" value="false">반려 확정</button>
+                                </form>
+                            </details>
+                        </section>
+                        <section class="card data-card" th:if="${approval.window != null}" aria-labelledby="overlap-heading">
+                            <h2 id="overlap-heading">같은 기간의 예약과 회수 중 자원</h2>
+                            <p class="empty-state" th:if="${#lists.isEmpty(approval.window.reservations)}">이 기간에 겹치는 예약이나 회수 중인 자원이 없습니다.</p>
+                            <ul class="reservation-list" th:unless="${#lists.isEmpty(approval.window.reservations)}">
+                                <li th:each="reservation : ${approval.window.reservations}">
+                                    <a class="button text-action" th:href="@{/admin/labs/{id}(id=${reservation.id})}" th:text="${reservation.title}"></a>
+                                    <dl class="assignment-meta">
+                                        <div>
+                                            <dt>사용 기간 (KST)</dt>
+                                            <dd th:if="${reservation.reclaiming}">회수 완료까지</dd>
+                                            <dd th:unless="${reservation.reclaiming}">
+                                                <span th:text="${reservation.startKst()}"></span>
+                                                <span th:text="|~ ${reservation.endKst()}|"></span>
+                                            </dd>
+                                        </div>
+                                        <div><dt>사용 자원</dt>
+                                            <dd th:text="|${reservation.size.vcpus} vCPU · ${@resourceUnits.gib(reservation.size.memory)} GiB · ${reservation.size.disk} GiB|"></dd>
+                                        </div>
+                                    </dl>
+                                    <span class="state" th:attr="data-state=${reservation.reclaiming ? 'CLOSING' : 'APPROVED'}"
+                                          th:text="${reservation.reclaiming ? '회수 중' : '예약됨'}"></span>
+                                </li>
+                            </ul>
+                        </section>
+                    </th:block>
+                    <p class="card empty-state" th:if="${!adminRoster and lab.status == 'APPROVED' and #lists.isEmpty(unassigned)}">
+                        추가로 배정할 대상이 없습니다.
+                        <a class="button text-action" th:unless="${hasEnrolledStudents}" th:href="@{/instructor(rosterCourse=${lab.course_id})} + '#enrollment'">수강생 명단 관리</a>
+                    </p>
+                    <form class="card" th:if="${!adminRoster and lab.status == 'APPROVED' and !#lists.isEmpty(unassigned)}" data-bulk-assignment
+                          th:action="@{/instructor/labs/{id}/assign(id=${lab.lab_id})}" method="post">
+                        <h2>VM 배정</h2>
+                        <fieldset class="assignment-picker"><legend>배정 대상</legend>
+                            <label class="check" data-select-all-row hidden><input type="checkbox" data-select-all>수강생 전체 선택</label>
+                            <label class="check" th:each="s : ${unassigned}">
+                                <input type="checkbox" name="students" th:value="${s.user_id}"
+                                       th:attr="data-self-assignment=${s.is_instructor ? 'true' : null}">
+                                <span th:text="${s.is_instructor ? '본인 배정 (' + s.display_name + ')' : s.display_name + ' (' + s.username + ')'}"></span>
+                            </label>
+                        </fieldset>
+                        <div class="form-grid three-fields">
+                            <label>1인당 vCPU<input name="vcpus" type="number" th:min="${lab.vcpu_step}" th:step="${lab.vcpu_step}" th:value="${lab.student_vcpus}" required></label>
+                            <label>1인당 메모리 (GiB)<input name="memoryGib" type="number" th:min="${@resourceUnits.gib(lab.memory_step_mib)}"
+                                th:step="${@resourceUnits.gib(lab.memory_step_mib)}" th:value="${@resourceUnits.gib(lab.student_memory)}" required></label>
+                            <label>1인당 디스크 (GiB)<input name="disk" type="number" th:min="${lab.disk_step_gib}" th:step="${lab.disk_step_gib}" th:value="${lab.student_disk}" required></label>
+                        </div>
+                        <p class="form-help">본인 배정에도 실습의 예약 자원이 사용됩니다. 배정을 수락하면 VM을 준비하며, 즉시 생성은 실습 시작 후 사용할 수 있습니다.</p>
+                        <div class="bulk-actions">
+                            <p data-selection-count role="status" hidden></p>
+                            <div class="actions"><button name="provision" value="false">배정 보내기</button>
+                                <button class="primary" name="provision" value="true" th:disabled="${!lab.in_progress}" data-provision>즉시 생성·배정</button></div>
+                        </div>
+                    </form>
+                  <div th:if="${showAssignments}" th:attr="data-live-url=${lab.status == 'APPROVED' or lab.status == 'CLOSING'}
+                        ? (${adminRoster} ? @{/admin/labs/{id}/progress(id=${lab.lab_id})} : @{/instructor/labs/{id}/progress(id=${lab.lab_id})}) : null">
+                    <section class="card batch-progress" data-live-content th:fragment="rosterProgress" aria-labelledby="batch-heading">
+                    <h2 id="batch-heading">VM 배정 진행률</h2>
+                    <div class="empty-state" th:if="${#lists.isEmpty(activeAssignments)}"><strong>진행 중인 배정이 없습니다.</strong></div>
+                    <div class="batch-summary" th:unless="${#lists.isEmpty(activeAssignments)}">
+                        <p th:text="|준비 완료 ${readyCount}/${#lists.size(activeAssignments)}대 · 활성 배정 기준|"></p>
+                        <progress aria-label="준비 완료 VM 수" th:max="${#lists.size(activeAssignments)}" th:value="${readyCount}"></progress>
+                        <div class="actions">
+                            <span th:each="item : ${batchCounts}" class="audit-badge" th:attr="data-tone=${item.stage.tone()}"
+                                  th:text="|${item.stage.label()} ${item.count}대|"></span>
+                        </div>
+                    </div>
+                    <ul class="clean-list" th:unless="${#lists.isEmpty(activeAssignments)}">
+                        <li th:each="s : ${activeAssignments}" th:attr="data-live-key=${s.assignment_id}">
+                            <div class="actions"><strong th:text="${s.display_name}"></strong>
+                                <small th:if="${s.is_instructor}" th:text="${adminRoster ? '실습담당자' : '본인 배정'}"></small>
+                                <span class="state" th:attr="data-state=${s.status}" th:text="${labels[s.status]}"></span>
+                                <a class="button text-action" th:if="${s.is_instructor and !adminRoster}" th:href="@{/instructor/assignments}">내 VM 보기</a></div>
+                            <small class="muted" th:if="${s.needs_review}">관리자 확인 중 · 자원 유지</small>
+                            <small class="muted" th:if="${!s.needs_review and s.status == 'PROVISIONING'}" th:text="${s.batch_stage.label()}"></small>
+                            <form th:if="${s.status == 'OFFERED' or s.status == 'READY' or s.status == 'PROVISIONING'}" method="post"
+                                  th:action="${adminRoster} ? @{/admin/labs/{lab}/assignments/{id}/release(lab=${lab.lab_id},id=${s.assignment_id})} : @{/instructor/labs/{lab}/assignments/{id}/release(lab=${lab.lab_id},id=${s.assignment_id})}"
+                                  th:attr="data-confirm=${s.status != 'OFFERED'} ? '이 배정을 취소하면 생성된 VM과 디스크가 삭제됩니다. 계속할까요?' : null"
+                                  onsubmit="return !this.dataset.confirm || window.confirm(this.dataset.confirm)">
+                                <button class="danger-outline" th:text="${s.status == 'READY' ? 'VM 회수' : '배정 취소'}"></button>
+                            </form>
+                        </li>
+                    </ul>
+                    </section>
+                    <p class="muted live-feedback" data-live-feedback role="status" hidden></p>
+                  </div>
+                </div>
+            </section>
+
+            <section th:if="${view == 'student' or view == 'instructor-assignments'}" id="assignments"
+                     th:attr="data-status-url=@{${assignmentPath + '/status'}}">
+                <header class="view-heading">
+                    <h1 tabindex="-1">내 실습 VM</h1>
+                    <div class="actions" data-assignment-controls hidden>
+                        <button type="button" data-assignment-refresh>상태 새로고침</button>
+                        <a class="button text-action" th:href="@{/login}" data-assignment-login hidden>다시 로그인</a>
+                    </div>
+                </header>
+                <p class="assignment-feedback" data-assignment-feedback role="status"></p>
+                <div data-assignment-list th:fragment="studentAssignments">
+                    <div class="card empty-state" th:if="${#lists.isEmpty(assignments) and #lists.isEmpty(pastAssignments)}">
+                        <span class="empty-icon glyph" data-icon="server" aria-hidden="true"></span>
+                        <strong>배정된 실습 VM이 없습니다.</strong>
+                        <p th:text="${instructorAssignments ? '담당 실습에서 본인 계정을 선택해 VM을 배정할 수 있습니다.' : '수업 담당자가 배정하면 이 화면에서 수락할 수 있습니다.'}"></p>
+                    </div>
+                    <article class="card assignment" th:each="a : ${assignments}"
+                             th:with="targetPath=${assignmentPath + '/' + a.assignment_id},
+                                      canPower=${a.status == 'READY' and a.in_progress and a.power_operation == null and (mock or a.power_available)},
+                                      canReset=${canPower and (mock or a.can_reset)},
+                                      canConnect=${a.status == 'READY' and a.in_progress and a.ssh_host != null and a.power_operation != 'RESET' and a.power_state != 'STOPPED'}">
+                        <div class="assignment-head">
+                            <span class="heading-icon glyph" data-icon="server" aria-hidden="true"></span>
+                            <div><h2 th:text="${a.title}"></h2><p class="assignment-course" th:text="${a.course_name}"></p></div>
+                            <span class="state" th:attr="data-state=${a.status}" th:text="${labels[a.status]}"></span>
+                        </div>
+                        <dl class="assignment-meta assignment-spec">
+                            <div><dt>자원</dt><dd th:text="|${a.vcpus} vCPU · ${@resourceUnits.gib(a.memory_mib)} GiB · ${a.disk_gib} GiB|"></dd></div>
+                            <div><dt>종료 (KST)</dt><dd th:text="${a.ends_kst}"></dd></div>
+                            <div th:if="${a.status == 'READY' or a.status == 'PROVISIONING'}">
+                                <dt>종료까지</dt><dd th:attr="data-ends-epoch=${a.ends_epoch}">—</dd>
+                            </div>
+                            <div th:if="${a.status == 'READY' and a.power_operation == null}"><dt>전원 상태</dt>
+                                <dd><span class="state" th:attr="data-state=${a.power_state ?: 'UNKNOWN'}"
+                                    th:text="${a.power_state == 'RUNNING' ? '실행 중' : (a.power_state == 'STOPPED' ? '중지됨' : '확인 중')}"></span></dd>
+                            </div>
+                        </dl>
+                        <p class="notice vm-alert" th:if="${a.in_progress and a.ends_soon and (a.status == 'READY' or a.status == 'PROVISIONING')}">
+                            실습 종료가 15분 이내입니다. 필요한 작업 파일을 종료 전에 저장하세요.
+                        </p>
+                        <p class="vm-ready" th:if="${canConnect}" th:attr="data-vm-ready=${a.assignment_id}">VM이 준비됐습니다. 아래 SSH 정보로 접속할 수 있습니다.</p>
+                        <p class="error" th:if="${a.needs_review}">담당자가 VM 처리 결과를 확인하고 있습니다.</p>
+                        <p class="muted" th:if="${!a.needs_review and !mock and a.worker_unavailable and (a.status == 'PROVISIONING' or a.status == 'RELEASING')}">서버 연결을 기다리고 있습니다. 이 화면에서 처리 상태를 확인할 수 있습니다.</p>
+                        <p class="muted" th:if="${!a.needs_review and !mock and !a.worker_unavailable and a.waiting_vmid and a.status == 'PROVISIONING'}">서버에 빈 VM 번호가 나면 준비를 시작합니다.</p>
+                        <form class="actions" th:if="${a.status == 'OFFERED'}" th:action="@{${targetPath + '/decision'}}" method="post">
+                            <button class="primary" name="accept" value="true">수락</button><button name="accept" value="false">거절</button>
+                        </form>
+                        <p th:if="${a.status == 'READY' and a.power_operation != null and !a.needs_review}"
+                           th:attr="data-power-pending=${a.power_operation}" th:text="|VM ${labels[a.power_operation]} 처리 중입니다.|"></p>
+                        <p class="muted" th:if="${a.status == 'READY' and !mock and !a.power_available and !a.needs_review}">VM 제어 서버의 연결을 기다리고 있습니다.</p>
+                        <div class="vm-connection" th:if="${a.status == 'READY' and a.ssh_host != null and a.power_operation != 'RESET'}">
+                            <h3>SSH 접속</h3>
+                            <dl class="assignment-meta">
+                                <div><dt>VM 주소</dt><dd th:text="${a.ssh_host}"></dd></div>
+                                <div><dt>SSH 포트</dt><dd th:text="${a.ssh_port}"></dd></div>
+                                <div><dt>계정</dt><dd th:text="${a.ssh_user}"></dd></div>
+                                <div th:if="${a.ssh_jump_host != null}"><dt>경유 서버</dt><dd th:text="|${a.ssh_jump_host}:${a.ssh_jump_port}|"></dd></div>
+                            </dl>
+                            <p class="muted" th:if="${a.power_state == 'STOPPED'}">SSH에 접속하려면 먼저 VM을 시작하세요.</p>
+                            <pre class="ssh-command" tabindex="0" aria-label="SSH 접속 명령" th:id="|ssh-${a.assignment_id}|" th:text="${a.ssh_command}"></pre>
+                            <div class="actions">
+                                <button type="button" aria-live="polite" th:attr="data-copy=|ssh-${a.assignment_id}|">SSH 명령 복사</button>
+                                <a class="button text-action" th:if="${a.has_key}" th:href="@{${targetPath + '/key'}}">PEM 다운로드</a>
+                            </div>
+                            <details class="connection-guide" th:attr="data-disclosure=|connection-${a.assignment_id}|">
+                                <summary class="disclosure-trigger">SSH 접속 방법</summary>
+                                <p>PEM 파일을 내려받은 폴더에서 터미널을 열고 복사한 명령을 실행하세요.</p>
+                                <p>Windows에서 Bad permissions가 표시되면 PEM 파일의 접근 권한을 본인 계정으로 제한하세요.</p>
+                            </details>
+                        </div>
+                        <p class="muted" th:if="${a.status == 'READY' and mock and a.ssh_host == null}">미리보기에서는 SSH 접속 주소를 발급하지 않습니다.</p>
+                        <p class="muted" th:if="${canPower and !mock and !a.can_reset}">이 VM은 초기화에 필요한 SSH 공개 키가 없습니다. 실습담당자에게 문의하세요.</p>
+                        <div class="vm-action-bar" th:if="${a.status == 'READY'}">
+                            <form class="vm-action-group" th:if="${canPower}" th:action="@{${targetPath + '/power'}}" method="post">
+                                <button name="operation" value="START" th:disabled="${a.power_state == 'RUNNING'}">시작</button>
+                                <button name="operation" value="REBOOT" th:disabled="${a.power_state != 'RUNNING'}">재부팅</button>
+                            </form>
+                            <div class="vm-action-group vm-danger-actions">
+                                <button th:if="${canReset}" class="danger-outline" type="button" aria-haspopup="dialog"
+                                        th:attr="data-open-reset=|reset-${a.assignment_id}|">초기화</button>
+                                <form th:action="@{${targetPath + '/release'}}" method="post"
+                                      onsubmit="return window.confirm('반납하면 VM과 디스크의 작업 내용이 삭제됩니다. VM을 반납할까요?')">
+                                    <button class="danger-outline">VM 반납</button>
+                                </form>
+                            </div>
+                        </div>
+                        <dialog th:if="${canReset}" class="reset-dialog" th:id="|reset-${a.assignment_id}|"
+                                th:attr="aria-labelledby=|reset-title-${a.assignment_id}|,aria-describedby=|reset-description-${a.assignment_id}|">
+                            <h3 th:id="|reset-title-${a.assignment_id}|">VM 초기화</h3>
+                            <p th:id="|reset-description-${a.assignment_id}|">템플릿으로 VM을 다시 만들면 디스크에 저장한 모든 작업이 삭제됩니다.</p>
+                            <form th:action="@{${targetPath + '/power'}}" method="post">
+                                <label class="check"><input type="checkbox" name="resetConfirmed" value="true" required>작업 파일 삭제를 확인했습니다.</label>
+                                <div class="actions"><button type="submit" formmethod="dialog" formnovalidate autofocus>취소</button>
+                                    <button class="danger-solid" name="operation" value="RESET">VM 초기화</button></div>
+                            </form>
+                        </dialog>
+                    </article>
+                    <details class="card assignment-history" data-disclosure="history" th:unless="${#lists.isEmpty(pastAssignments)}" th:open="${#lists.isEmpty(assignments)}">
+                        <summary class="disclosure-trigger" th:text="|지난 배정 (${#lists.size(pastAssignments)})|"></summary>
+                        <ul class="clean-list">
+                            <li th:each="a : ${pastAssignments}">
+                                <div><strong th:text="${a.title}"></strong>
+                                    <small th:text="|${a.course_name} · ${a.ends_kst} (KST)|"></small></div>
+                                <span class="state" th:attr="data-state=${a.status}" th:text="${labels[a.status]}"></span>
+                            </li>
+                        </ul>
+                    </details>
+                </div>
+            </section>
+        </main>
+    </div>
+</div>
+</body>
+</html>

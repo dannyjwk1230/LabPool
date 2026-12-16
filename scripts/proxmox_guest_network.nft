@@ -1,0 +1,56 @@
+destroy table inet labpool_guest
+destroy table bridge labpool_guest_isolation
+
+table inet labpool_guest {
+  chain host_input {
+    type filter hook input priority -90; policy accept;
+    iifname "vmbr0" ct state established,related counter accept
+    iifname "vmbr0" counter drop
+  }
+
+  chain routed {
+    type filter hook forward priority -90; policy accept;
+    iifname "vmbr0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } counter drop
+    iifname "vmbr0" oifname "enp39s0" ip saddr 10.77.0.0/24 ct state { new, established, related } counter accept
+    iifname "vmbr0" counter drop
+    iifname "enp39s0" oifname "vmbr0" ip daddr 10.77.0.0/24 ct state { established, related } counter accept
+    oifname "vmbr0" counter drop
+  }
+
+  chain masquerade_guest {
+    type nat hook postrouting priority srcnat; policy accept;
+    oifname "enp39s0" ip saddr 10.77.0.0/24 counter masquerade
+  }
+}
+
+table bridge labpool_guest_isolation {
+  # Align each tap, MAC and IP with the worker VMID range and first guest IP.
+  set guest_identities {
+    type ifname . ether_addr . ipv4_addr
+    elements = {
+      "tap12000i0" . 02:4c:00:00:2e:e0 . 10.77.0.10,
+      "tap12001i0" . 02:4c:00:00:2e:e1 . 10.77.0.11,
+      "tap12002i0" . 02:4c:00:00:2e:e2 . 10.77.0.12,
+      "tap12003i0" . 02:4c:00:00:2e:e3 . 10.77.0.13,
+      "tap12004i0" . 02:4c:00:00:2e:e4 . 10.77.0.14,
+      "tap12005i0" . 02:4c:00:00:2e:e5 . 10.77.0.15,
+      "tap12006i0" . 02:4c:00:00:2e:e6 . 10.77.0.16,
+      "tap12007i0" . 02:4c:00:00:2e:e7 . 10.77.0.17,
+      "tap12008i0" . 02:4c:00:00:2e:e8 . 10.77.0.18,
+      "tap12009i0" . 02:4c:00:00:2e:e9 . 10.77.0.19
+    }
+  }
+
+  chain guest_prerouting {
+    type filter hook prerouting priority -300; policy accept;
+    meta ibrname != "vmbr0" return
+    iifname . ether saddr . ip saddr @guest_identities counter accept
+    iifname . ether saddr . arp saddr ip @guest_identities iifname . arp saddr ether . arp saddr ip @guest_identities counter accept
+    counter drop
+  }
+
+  chain guest_forward {
+    type filter hook forward priority -90; policy accept;
+    meta ibrname "vmbr0" meta obrname "vmbr0" counter drop
+  }
+}

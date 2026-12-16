@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+for entry in /var/lib/labpool-ssh/keys/*.pub; do
+    if [ -f "$entry" ]; then
+        sed -nE '/^restrict,command="\/usr\/local\/libexec\/labpool-student-ssh [0-9]+ [0-9.]+ [a-f0-9]{64}" ssh-rsa [A-Za-z0-9+\/=]+$/p' "$entry"
+    fi
+done

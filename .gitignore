@@ -1,0 +1,16 @@
+/target/
+/.audit-screenshots/
+/.labpool-presentation-build/
+/발표자료/
+/최종제출/
+/.env
+/.env.*
+!/.env.example
+/secrets/
+*.dump
+*.pem
+*.key
+*.pfx
+*.p12
+~$*
+__pycache__/

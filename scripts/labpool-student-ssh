@@ -1,0 +1,62 @@
+#!/usr/bin/python3
+"""Relay a single SSH stream for a key that still owns the guest address."""
+
+import hashlib
+import ipaddress
+import os
+import re
+import socket
+import sys
+from contextlib import suppress
+from pathlib import Path
+from threading import Thread
+
+
+def relay(vmid, address, digest):
+    if not vmid.isdecimal() or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return 1
+    guest = str(ipaddress.IPv4Address(address))
+    if os.environ.get("SSH_ORIGINAL_COMMAND") != f"labpool-connect {guest} 22":
+        return 1
+
+    entry = Path("/var/lib/labpool-ssh/keys") / f"{vmid}.pub"
+    prefix = f'restrict,command="/usr/local/libexec/labpool-student-ssh {vmid} {guest} {digest}" '
+
+    def is_current():
+        line = entry.read_text(encoding="ascii").rstrip("\n")
+        if not line.startswith(prefix):
+            return False
+        return hashlib.sha256(line[len(prefix):].encode("ascii")).hexdigest() == digest
+
+    if not is_current():
+        return 1
+    with socket.create_connection((guest, 22), timeout=8) as connection:
+        # A revoked key cannot relay to the VM that subsequently took this address.
+        if not is_current():
+            return 1
+        connection.settimeout(None)
+
+        def send():
+            try:
+                while data := os.read(0, 65536):
+                    connection.sendall(data)
+            except OSError:
+                pass
+            finally:
+                with suppress(OSError):
+                    connection.shutdown(socket.SHUT_WR)
+
+        Thread(target=send, daemon=True).start()
+        while data := connection.recv(65536):
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) == 4:
+            sys.exit(relay(*sys.argv[1:]))
+    except (OSError, ValueError):
+        pass
+    sys.exit(1)

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>요청을 처리할 수 없습니다 · LabPool</title>
+    <link rel="stylesheet" th:href="@{/labpool.css}">
+    <link rel="icon" type="image/png" th:href="@{/labpool-icon.png}">
+</head>
+<body>
+<header class="topbar"><div class="frame header-inner"><a class="brand" th:href="@{/}"><span class="brand-symbol" aria-hidden="true"></span>LabPool</a></div></header>
+<main class="frame">
+    <section class="card login-panel">
+        <h1 th:switch="${status}">
+            <span th:case="400">입력 내용을 확인하세요</span>
+            <span th:case="403">이 작업에 접근할 수 없습니다</span>
+            <span th:case="404">요청한 화면을 찾을 수 없습니다</span>
+            <span th:case="413">업로드 파일이 너무 큽니다</span>
+            <span th:case="*">요청을 처리하지 못했습니다</span>
+        </h1>
+        <p th:if="${status == 400}">필수 항목의 형식과 숫자 범위를 확인하고 다시 제출하세요.</p>
+        <p th:if="${status == 403}">본인에게 허용된 메뉴에서 작업하거나, 오래 열어둔 경우 다시 로그인하세요.</p>
+        <p th:if="${status == 413}">64 KiB 이하의 UTF-8 CSV 파일을 선택하세요.</p>
+        <p th:if="${status >= 500}">다시 로그인해 작업 상태를 확인하세요. 같은 문제가 반복되면 발생 시각과 작업을 관리자에게 알려주세요.</p>
+        <a class="button primary" th:href="${status == 413} ? @{/instructor#enrollment} : @{/}"
+           th:text="${status == 413 ? '수강생 명단으로 돌아가기' : '대시보드로 돌아가기'}"></a>
+    </section>
+</main>
+</body>
+</html>
